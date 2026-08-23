@@ -97,6 +97,60 @@ func cleanTitle(title string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(sb.String(), "\n", " "), "\r", " ")
 }
 
+func truncateDisplay(s string, maxWidth int) string {
+	if maxWidth <= 0 {
+		return ""
+	}
+	if lipgloss.Width(s) <= maxWidth {
+		return s
+	}
+	if maxWidth == 1 {
+		return "…"
+	}
+
+	targetWidth := maxWidth - 1
+	var currentWidth int
+	var sb strings.Builder
+	for _, r := range s {
+		w := lipgloss.Width(string(r))
+		if currentWidth+w > targetWidth {
+			break
+		}
+		sb.WriteRune(r)
+		currentWidth += w
+	}
+	return sb.String() + "…"
+}
+
+func articleAuthor(entry *miniflux.Entry) string {
+	if entry == nil {
+		return ""
+	}
+	return strings.TrimSpace(cleanTitle(entry.Author))
+}
+
+func renderArticleTitle(entry *miniflux.Entry, titleStyle lipgloss.Style, availableWidth int) string {
+	availableWidth = max(availableWidth, 0)
+	title := cleanTitle(entry.Title)
+	author := articleAuthor(entry)
+
+	if author == "" || availableWidth < 20 {
+		return titleStyle.Render(truncateDisplay(title, availableWidth))
+	}
+
+	authorMaxWidth := min(24, max(8, availableWidth/3))
+	author = truncateDisplay(author, authorMaxWidth)
+	authorWidth := lipgloss.Width(author)
+	titleWidth := availableWidth - authorWidth - 2
+	if titleWidth < 8 {
+		return titleStyle.Render(truncateDisplay(title, availableWidth))
+	}
+
+	title = truncateDisplay(title, titleWidth)
+
+	return titleStyle.Render(title) + strings.Repeat(" ", 2) + lineStyle.Render(author)
+}
+
 type model struct {
 	state              int
 	content            []string
@@ -1039,30 +1093,11 @@ func (m model) viewBrowsing() string {
 			availableWidth := m.width - prefixWidth - 1 // -1 Buffer
 			availableWidth = max(availableWidth, 10)
 
-			title := cleanTitle(entry.Title)
-			if lipgloss.Width(title) > availableWidth {
-				// Truncate
-				targetWidth := availableWidth - 1 // -1 for ellipsis
-				targetWidth = max(targetWidth, 0)
-
-				var currentWidth int
-				var sbTrunc strings.Builder
-				for _, r := range title {
-					w := lipgloss.Width(string(r))
-					if currentWidth+w > targetWidth {
-						break
-					}
-					sbTrunc.WriteRune(r)
-					currentWidth += w
-				}
-				title = sbTrunc.String() + "…"
-			}
-
 			// Use lineStyle (grey) for date
 			dateRendered := lineStyle.Render(dateStr)
 			starRendered := lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Render(starStr) // Gold color
 
-			sb.WriteString(fmt.Sprintf("%s %s %s%s\n", cursor, dateRendered, starRendered, style.Render(title)))
+			sb.WriteString(fmt.Sprintf("%s %s %s%s\n", cursor, dateRendered, starRendered, renderArticleTitle(entry, style, availableWidth)))
 		}
 
 		// Render scroll indicator for bottom
@@ -1132,28 +1167,11 @@ func (m model) viewSearching() string {
 				}
 				starRendered := lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Render(starStr)
 
-				// Truncate title if needed
-				title := cleanTitle(entry.Title)
 				prefixWidth := 5 // cursor + space + star
 				availableWidth := m.width - prefixWidth - 1
 				availableWidth = max(availableWidth, 10)
-				if lipgloss.Width(title) > availableWidth {
-					targetWidth := availableWidth - 1
-					targetWidth = max(targetWidth, 0)
-					var currentWidth int
-					var sbTrunc strings.Builder
-					for _, r := range title {
-						w := lipgloss.Width(string(r))
-						if currentWidth+w > targetWidth {
-							break
-						}
-						sbTrunc.WriteRune(r)
-						currentWidth += w
-					}
-					title = sbTrunc.String() + "…"
-				}
 
-				sb.WriteString(fmt.Sprintf("%s %s%s\n", cursor, starRendered, style.Render(title)))
+				sb.WriteString(fmt.Sprintf("%s %s%s\n", cursor, starRendered, renderArticleTitle(entry, style, availableWidth)))
 			}
 		}
 	} else if m.searchMode == SearchCategory || m.searchMode == SearchFeed {
@@ -1199,6 +1217,9 @@ func (m model) viewYouTubeLink() string {
 
 	sb.WriteString(lipgloss.NewStyle().Bold(true).Render("YouTube Video Link") + "\n\n")
 	sb.WriteString(fmt.Sprintf("Title: %s\n\n", m.currentEntry.Title))
+	if author := articleAuthor(m.currentEntry); author != "" {
+		sb.WriteString(lineStyle.Render(fmt.Sprintf("By: %s", author)) + "\n\n")
+	}
 	sb.WriteString(fmt.Sprintf("URL: %s\n\n", m.currentEntry.URL))
 	sb.WriteString(lipgloss.NewStyle().Faint(true).Render("(Press Esc to go back to list)"))
 
@@ -1448,7 +1469,11 @@ func (m model) viewReading() string {
 		hudText += " | Esc: Back | o: Open | f: Star"
 	}
 	if m.currentEntry != nil {
-		hudText = fmt.Sprintf("%s\nTitle: %s", hudText, m.currentEntry.Title)
+		articleMeta := fmt.Sprintf("Title: %s", m.currentEntry.Title)
+		if author := articleAuthor(m.currentEntry); author != "" {
+			articleMeta += fmt.Sprintf(" | By: %s", author)
+		}
+		hudText = fmt.Sprintf("%s\n%s", hudText, articleMeta)
 	}
 
 	var hudRendered string
