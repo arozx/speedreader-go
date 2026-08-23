@@ -1749,11 +1749,11 @@ func isYouTubeURL(rawURL string) bool {
 	case path == "/watch" && parsed.Query().Get("v") != "":
 		return true
 	case strings.HasPrefix(path, "/shorts/"):
-		return true
+		return loadConfig().ShowShorts
 	case strings.HasPrefix(path, "/embed/"):
 		return true
 	case strings.HasPrefix(path, "/live/"):
-		return true
+		return loadConfig().ShowLive
 	}
 
 	return false
@@ -1949,6 +1949,8 @@ type Config struct {
 	TotalArticles int    `json:"total_articles"`
 	TotalWords    int    `json:"total_words"`
 	MinifluxURL   string `json:"miniflux_url"`
+	ShowShorts    bool   `json:"show_shorts"`
+	ShowLive      bool   `json:"show_live"`
 }
 
 func getConfigPath() string {
